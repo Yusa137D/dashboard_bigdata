@@ -1,15 +1,38 @@
 import { NextResponse } from "next/server";
 import { MongoClient } from "mongodb";
 
-const uri = "mongodb://localhost:27017";
-const client = new MongoClient(uri);
+const globalForMongo = globalThis as typeof globalThis & {
+    _mongoClientPromise?: Promise<MongoClient>;
+};
+
+async function getMongoClient(): Promise<MongoClient> {
+    const uri =
+        process.env.MONGODB_URI ||
+        (process.env.NODE_ENV === "development"
+            ? "mongodb://localhost:27017"
+            : undefined);
+
+    if (!uri) {
+        throw new Error("MONGODB_URI environment variable is not set");
+    }
+
+    if (!globalForMongo._mongoClientPromise) {
+        const client = new MongoClient(uri);
+        globalForMongo._mongoClientPromise = client.connect().catch((err) => {
+            globalForMongo._mongoClientPromise = undefined;
+            throw err;
+        });
+    }
+
+    return globalForMongo._mongoClientPromise;
+}
 
 export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const userId = searchParams.get("userId");
 
     try {
-        await client.connect();
+        const client = await getMongoClient();
         const db = client.db("bigdata_myfitnesspal");
         const collection = db.collection("user_summary_view");
 
